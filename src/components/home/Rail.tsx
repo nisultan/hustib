@@ -115,7 +115,7 @@ function Badge({ days, elapsed }: { days: number; elapsed?: number }) {
 function hrefFor(u: Upcoming): string {
   if (u.kind === "goal") return "/goals";
   if (u.kind === "day") return "/plan?view=month";
-  return "/tasks?view=upcoming";
+  return "/tasks";
 }
 
 function kindLabel(u: Upcoming): string {

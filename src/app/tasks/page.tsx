@@ -3,23 +3,30 @@
 import { Suspense, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStore } from "@/lib/store";
-import { todayISO } from "@/lib/dates";
-import { PRIORITIES, PRIORITY_LABEL, Priority, Task } from "@/lib/types";
-import { EmptyState, Input, PageHeader, SectionTitle, Segmented } from "@/components/ui";
+import { addDays, fromISO, todayISO } from "@/lib/dates";
+import type { Task } from "@/lib/types";
+import { EmptyState, Input, PageHeader, Segmented } from "@/components/ui";
 import { courseColor } from "@/lib/appearance";
 import { TaskList } from "@/components/TaskItem";
 import { AddTaskButton } from "@/components/TaskDialog";
 
-type View = "all" | "today" | "upcoming" | "completed" | "course" | "priority";
+type View = "all" | "today" | "weekend" | "completed";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "all", label: "All" },
   { id: "today", label: "Today" },
-  { id: "upcoming", label: "Upcoming" },
-  { id: "completed", label: "Completed" },
-  { id: "course", label: "By course" },
-  { id: "priority", label: "By priority" },
+  { id: "weekend", label: "Weekend" },
+  { id: "completed", label: "Done" },
 ];
+
+/** Saturday and Sunday of this weekend: the one we are in, or the next one. */
+function weekendOf(today: string): [string, string] {
+  const dow = fromISO(today).getDay(); // 0 = Sun, 6 = Sat
+  if (dow === 6) return [today, addDays(today, 1)];
+  if (dow === 0) return [addDays(today, -1), today];
+  const sat = addDays(today, 6 - dow);
+  return [sat, addDays(sat, 1)];
+}
 
 export default function TasksPage() {
   return (
@@ -75,7 +82,9 @@ function TasksInner() {
   const router = useRouter();
   const params = useSearchParams();
 
-  const view = (params.get("view") as View) ?? "all";
+  // Old links (?view=upcoming, by course…) land on All rather than nowhere.
+  const raw = params.get("view");
+  const view: View = VIEWS.some((v) => v.id === raw) ? (raw as View) : "all";
   const category = params.get("category");
   const [query, setQuery] = useState(params.get("q") ?? "");
   const today = todayISO();
@@ -106,8 +115,10 @@ function TasksInner() {
     switch (view) {
       case "today":
         return open.filter((t) => t.dueDate != null && t.dueDate <= today);
-      case "upcoming":
-        return open.filter((t) => t.dueDate != null && t.dueDate > today);
+      case "weekend": {
+        const [sat, sun] = weekendOf(today);
+        return open.filter((t) => t.dueDate != null && t.dueDate >= sat && t.dueDate <= sun);
+      }
       case "completed":
         return filtered.filter((t) => t.status === "completed");
       default:
@@ -119,10 +130,8 @@ function TasksInner() {
     const map: Record<View, string> = {
       all: "No open tasks",
       today: "Nothing due today",
-      upcoming: "No future deadlines",
+      weekend: "Nothing due this weekend",
       completed: "Nothing completed yet",
-      course: "No tasks yet",
-      priority: "No tasks yet",
     };
     return (
       <EmptyState
@@ -196,74 +205,7 @@ function TasksInner() {
         />
       </div>
 
-      {view === "course" ? (
-        <GroupedByCourse
-          tasks={filtered.filter((t) => t.status !== "completed")}
-          empty={emptyFor("course")}
-        />
-      ) : view === "priority" ? (
-        <GroupedByPriority
-          tasks={filtered.filter((t) => t.status !== "completed")}
-          empty={emptyFor("priority")}
-        />
-      ) : (
-        <TaskList tasks={scoped} empty={emptyFor(view)} />
-      )}
-    </div>
-  );
-}
-
-function GroupedByCourse({ tasks, empty }: { tasks: Task[]; empty: React.ReactNode }) {
-  const store = useStore();
-  const groups = store.courses
-    .map((c) => ({ key: c.id, label: c.name, items: tasks.filter((t) => t.courseId === c.id) }))
-    .concat([
-      { key: "none", label: "No course", items: tasks.filter((t) => t.courseId == null) },
-    ])
-    .filter((g) => g.items.length > 0);
-
-  if (groups.length === 0) return <>{empty}</>;
-
-  return (
-    <div className="grid gap-6">
-      {groups.map((g) => (
-        <section key={g.key}>
-          <SectionTitle right={<span className="text-xs text-ink-3">{g.items.length}</span>}>
-            {g.label}
-          </SectionTitle>
-          <TaskList tasks={g.items} showCourse={false} />
-        </section>
-      ))}
-    </div>
-  );
-}
-
-function GroupedByPriority({ tasks, empty }: { tasks: Task[]; empty: React.ReactNode }) {
-  const groups = PRIORITIES.map((p: Priority) => ({
-    key: p,
-    label: PRIORITY_LABEL[p],
-    items: tasks.filter((t) => t.priority === p),
-  })).filter((g) => g.items.length > 0);
-
-  if (groups.length === 0) return <>{empty}</>;
-
-  return (
-    <div className="grid gap-6">
-      {groups.map((g) => (
-        <section key={g.key}>
-          <SectionTitle right={<span className="text-xs text-ink-3">{g.items.length}</span>}>
-            <span className="flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className="inline-block size-1.5 rounded-full"
-                style={{ background: `var(--${g.key})` }}
-              />
-              {g.label}
-            </span>
-          </SectionTitle>
-          <TaskList tasks={g.items} />
-        </section>
-      ))}
+      <TaskList tasks={scoped} empty={emptyFor(view)} />
     </div>
   );
 }
