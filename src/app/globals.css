@@ -117,6 +117,22 @@
   }
 }
 
+/*
+ * The same, chosen in Settings rather than inherited from the OS — for anyone
+ * who wants a calmer app without changing every other program on the device.
+ */
+:root[data-motion="reduced"] {
+  --nav-dur: 0.01ms;
+}
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #1e1e1e;

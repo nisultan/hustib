@@ -187,6 +187,11 @@ export interface Store extends AppData {
 
   resetToSample(): void;
   clearAll(): void;
+  /**
+   * Replaces everything with a backup made by `exportJSON`. Returns false,
+   * changing nothing, when the text is not a backup.
+   */
+  importJSON(json: string): boolean;
   exportJSON(): string;
 
   /** Decrypts and opens the hub. False means the password was wrong. */
@@ -1068,6 +1073,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setData(emptyData());
       },
       exportJSON: () => JSON.stringify(data, null, 2),
+      importJSON: (json) => {
+        // parseData forgives anything by returning an empty hub, which is right
+        // for storage but wrong here: a wrong file must not wipe real data.
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(json);
+        } catch {
+          return false;
+        }
+        const keys = ["tasks", "courses", "plan", "grades", "habits", "goals", "days"];
+        if (
+          parsed == null ||
+          typeof parsed !== "object" ||
+          Array.isArray(parsed) ||
+          !keys.some((k) => Array.isArray((parsed as Record<string, unknown>)[k]))
+        ) {
+          return false;
+        }
+        const next = parseData(json);
+        if (cloud) {
+          push(
+            wipeCloud(data)
+              .then(() => repo.migrateLocalData(next))
+              .then(() => repo.fetchAll())
+              .then(setData),
+          );
+          return true;
+        }
+        setData(next);
+        return true;
+      },
 
       lockState,
       hasPassword,

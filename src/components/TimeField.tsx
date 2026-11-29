@@ -21,6 +21,7 @@ export function TimeField({
   id,
   compact = false,
   suggest,
+  busy,
 }: {
   /** "HH:MM", or "" for unset. */
   value: string;
@@ -42,6 +43,11 @@ export function TimeField({
    * instead of always opening at the same place.
    */
   suggest?: string;
+  /**
+   * Blocks already on the day. A quarter hour that falls inside one is marked
+   * in the list with the block's name, so a clash is visible before picking.
+   */
+  busy?: BusySlot[];
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,6 +159,7 @@ export function TimeField({
           {(suggest && !QUARTERS.includes(suggest) ? [...QUARTERS, suggest].sort() : QUARTERS).map((t) => {
             const selected = t === value;
             const suggested = !value && t === suggest;
+            const taken = busyAt(busy, t);
             return (
               <li key={t}>
                 <button
@@ -172,12 +179,28 @@ export function TimeField({
                       el.scrollIntoView({ block: "center" });
                     }
                   }}
+                  title={taken ? `Busy: ${taken.title}` : undefined}
                   className={`nums flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
-                    selected || suggested ? "bg-accent-soft text-accent-text" : "text-ink hover:bg-panel-2"
+                    selected || suggested
+                      ? "bg-accent-soft text-accent-text"
+                      : taken
+                        ? "text-ink-3 hover:bg-panel-2"
+                        : "text-ink hover:bg-panel-2"
                   }`}
                 >
-                  <span>{format(t)}</span>
-                  <span className="text-xs text-ink-3">{suggested ? "next free" : t}</span>
+                  <span className={taken && !selected ? "line-through decoration-[var(--high)]" : undefined}>
+                    {format(t)}
+                  </span>
+                  {taken ? (
+                    <span
+                      className="max-w-[96px] truncate text-[11px] font-medium"
+                      style={{ color: "var(--high)" }}
+                    >
+                      {taken.title}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-ink-3">{suggested ? "next free" : t}</span>
+                  )}
                 </button>
               </li>
             );
@@ -186,6 +209,21 @@ export function TimeField({
       </Popover>
     </div>
   );
+}
+
+/** A block already on the day, as "HH:MM" start and end (end exclusive). */
+export type BusySlot = { start: string; end: string; title: string };
+
+function toMin(clock: string): number {
+  const [h, m] = clock.split(":").map(Number);
+  return h * 60 + (m || 0);
+}
+
+/** The block covering this time, if any. */
+function busyAt(busy: BusySlot[] | undefined, t: string): BusySlot | undefined {
+  if (!busy) return undefined;
+  const at = toMin(t);
+  return busy.find((b) => at >= toMin(b.start) && at < toMin(b.end));
 }
 
 /** Every quarter hour. 96 rows is long, but it is scrolled to, not read. */

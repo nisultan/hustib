@@ -98,6 +98,13 @@ export const DENSITIES: DensityOption[] = [
 export const THEME_KEY = "iblearner.theme";
 export const ACCENT_KEY = "iblearner.accent";
 export const DENSITY_KEY = "iblearner.density";
+/** "1" when the student asked for less movement, regardless of the OS setting. */
+export const MOTION_KEY = "iblearner.reduce-motion";
+
+export function applyReducedMotion(on: boolean): void {
+  if (on) document.documentElement.setAttribute("data-motion", "reduced");
+  else document.documentElement.removeAttribute("data-motion");
+}
 
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
@@ -170,6 +177,7 @@ export const APPEARANCE_INIT_SCRIPT = `
     if (a) d.setAttribute("data-accent", a);
     var s = localStorage.getItem("${DENSITY_KEY}");
     if (s) d.setAttribute("data-density", s);
+    if (localStorage.getItem("${MOTION_KEY}") === "1") d.setAttribute("data-motion", "reduced");
     if (localStorage.getItem("${NAV_KEY}") === "1") d.setAttribute("data-nav", "collapsed");
     var w = parseInt(localStorage.getItem("${NAV_WIDTH_KEY}") || "", 10);
     if (w >= ${NAV_MIN} && w <= ${NAV_MAX}) d.style.setProperty("--nav-open", w + "px");

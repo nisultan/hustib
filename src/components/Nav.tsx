@@ -197,13 +197,25 @@ export function Sidebar() {
   // can be one shared element that moves rather than one per link.
   const [hover, setHover] = useState<string | null>(null);
 
-  /** Labels fold away when collapsed; one class string so every row agrees. */
-  const label = `overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-[var(--nav-dur)] ease-[var(--nav-ease)] ${
-    collapsed ? "max-w-0 opacity-0 duration-150" : "max-w-[340px] opacity-100"
+  /*
+    Nothing in a row changes layout when the sidebar folds. Icons sit at the
+    same x in both states — 13px in from a 44px-wide row puts an 18px icon dead
+    centre of the 60px rail — so the sidebar's own width is the only thing that
+    moves, and the labels are simply clipped by it while they fade. The old
+    version re-centred every icon (justify-content cannot animate, so they
+    jumped on the first frame) and squeezed each label's max-width on its own
+    curve, which is what made the fold look like several things at once.
+
+    Labels leave quickly and come back a beat late, once there is room for
+    them, so text never visibly gets cut mid-word.
+  */
+  const fade = `transition-opacity ease-out ${
+    collapsed ? "opacity-0 duration-100" : "opacity-100 duration-200 delay-[90ms]"
   }`;
-  const row = `relative isolate flex w-full items-center rounded-[7px] py-[6px] text-[14px] transition-[color,padding,gap] duration-[var(--nav-dur)] ease-[var(--nav-ease)] ${
-    collapsed ? "justify-center gap-0 px-0" : "gap-2.5 px-2"
-  }`;
+  const label = `min-w-0 whitespace-nowrap ${fade}`;
+  const row = `relative isolate flex w-full items-center gap-2.5 overflow-hidden rounded-[7px] px-[13px] py-[6px] text-[14px] transition-colors`;
+  /** The leading slot: always 18px, so a 20px or 22px badge centres on the same axis as the icons. */
+  const lead = "flex w-[18px] shrink-0 items-center justify-center";
 
   const link = (item: NavItem) => {
     const active = isActive(pathname, item.href);
@@ -250,7 +262,7 @@ export function Sidebar() {
         {/* Grey icons, dark words — the icon is a landmark, the word is what
             you read. On the current page both take the accent. */}
         <motion.span
-          className={`grid shrink-0 place-items-center transition-colors duration-150 ${
+          className={`${lead} transition-colors duration-150 ${
             active ? "text-accent" : hovered ? "text-ink-2" : "text-ink-3"
           }`}
           animate={{ scale: hovered ? 1.12 : 1 }}
@@ -268,23 +280,38 @@ export function Sidebar() {
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 hidden w-[var(--nav-w)] flex-col overflow-hidden bg-sidebar py-3 transition-[padding] duration-[var(--nav-dur)] ease-[var(--nav-ease)] md:flex ${
-        collapsed ? "px-2" : "px-3"
-      }`}
+      className="fixed inset-y-0 left-0 z-40 hidden w-[var(--nav-w)] flex-col overflow-hidden bg-sidebar px-2 py-3 [contain:layout_paint] md:flex"
     >
       {/*
         The top row is the app and the switch that hides it. The sidebar is
         told apart from the page by a warmer tint alone — no border, no shadow —
         the way a desk is told apart from the paper on it.
+
+        One fixed-height row in both states. The toggle is pinned to the right
+        edge, so it rides in with the edge; on the rail it lands exactly over
+        the logo, and the two trade places on hover. Stacking them when
+        collapsed used to change the row's height, which pushed the whole list
+        down mid-animation.
       */}
-      <div
-        className={`mb-3 flex items-center ${collapsed ? "flex-col gap-2" : "justify-between pl-1.5"}`}
-      >
-        <Link href="/" className="flex min-w-0 items-center gap-2" title="Lock In">
+      <div className="group/head relative mb-3 flex h-9 shrink-0 items-center">
+        <Link
+          href="/"
+          className={`flex min-w-0 items-center gap-2 pl-[10px] transition-opacity duration-150 ${
+            collapsed ? "group-hover/head:opacity-0 group-focus-within/head:opacity-0" : ""
+          }`}
+          title="Lock In"
+          tabIndex={collapsed ? -1 : undefined}
+        >
           <Logo size="sm" />
           <span className={`text-[14px] font-bold tracking-tight ${label}`}>Lock In</span>
         </Link>
-        <NavToggle />
+        <NavToggle
+          className={`absolute right-1 top-0 ${
+            collapsed
+              ? "opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100"
+              : "opacity-100"
+          }`}
+        />
       </div>
 
       {/*
@@ -299,10 +326,12 @@ export function Sidebar() {
         title={collapsed ? "Add task" : undefined}
         className={`${row} group font-semibold text-accent-text hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]`}
       >
-        <span className="grid size-[20px] shrink-0 place-items-center rounded-full bg-accent text-white transition-transform group-hover:scale-110">
-          <svg viewBox="0 0 16 16" aria-hidden className="size-3">
-            <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-          </svg>
+        <span className={lead}>
+          <span className="grid size-[20px] shrink-0 place-items-center rounded-full bg-accent text-white transition-transform group-hover:scale-110">
+            <svg viewBox="0 0 16 16" aria-hidden className="size-3">
+              <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </span>
         </span>
         <span className={label}>Add task</span>
       </button>
@@ -313,7 +342,7 @@ export function Sidebar() {
         title={collapsed ? "Search" : undefined}
         className={`${row} text-ink hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]`}
       >
-        <span className="grid shrink-0 place-items-center text-ink-3">
+        <span className={`${lead} text-ink-3`}>
           <Icon>
             <circle cx="9" cy="9" r="5.25" {...stroke} />
             <path d="m13 13 3.5 3.5" {...stroke} />
@@ -334,8 +363,12 @@ export function Sidebar() {
           you sort work into never appeared anywhere you could see at a glance.
         */}
         {store.categories.length > 0 && (
-          <div className={`mt-5 ${collapsed ? "hidden" : ""}`}>
-            <p className="mb-1 px-2 text-[13px] font-bold text-ink-2">My categories</p>
+          // Kept on the rail as a column of coloured #s rather than removed:
+          // a block that vanishes on the first frame yanks everything under it.
+          <div className="mt-5">
+            <p className={`mb-1 whitespace-nowrap px-[13px] text-[13px] font-bold text-ink-2 ${fade}`}>
+              My categories
+            </p>
             <nav className="flex flex-col gap-px">
               {store.categories.map((c) => {
                 const href = `/tasks?category=${c.id}`;
@@ -346,17 +379,18 @@ export function Sidebar() {
                   <Link
                     key={c.id}
                     href={href}
+                    title={collapsed ? c.name : undefined}
                     className={`${row} group text-ink hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]`}
                   >
                     <span
                       aria-hidden
-                      className="grid w-[17px] shrink-0 place-items-center text-[16px] font-semibold leading-none"
+                      className={`${lead} text-[16px] font-semibold leading-none`}
                       style={{ color: courseColor(c.color) }}
                     >
                       #
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    {open > 0 && <span className="nums text-[12px] text-ink-3">{open}</span>}
+                    <span className={`${label} flex-1 truncate`}>{c.name}</span>
+                    {open > 0 && <span className={`nums text-[12px] text-ink-3 ${fade}`}>{open}</span>}
                   </Link>
                 );
               })}
@@ -378,11 +412,13 @@ export function Sidebar() {
           isActive(pathname, "/settings") ? "bg-accent-soft" : ""
         }`}
       >
-        <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-[11px] font-bold uppercase text-white">
-          {name.slice(0, 1)}
+        <span className={lead}>
+          <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-[11px] font-bold uppercase text-white">
+            {name.slice(0, 1)}
+          </span>
         </span>
         <span className={`${label} flex-1 truncate font-medium`}>{name}</span>
-        <span className={`${collapsed ? "hidden" : ""} text-ink-3 transition-colors group-hover:text-ink`}>
+        <span className={`text-ink-3 group-hover:text-ink ${fade}`}>
           {TERTIARY[0].icon}
         </span>
       </Link>
@@ -403,7 +439,7 @@ export function Sidebar() {
  *
  * Desktop only: on mobile the nav is the bottom bar, which does not collapse.
  */
-export function NavToggle() {
+export function NavToggle({ className = "" }: { className?: string }) {
   const [collapsed, toggle] = useNavCollapsed();
 
   return (
@@ -413,7 +449,7 @@ export function NavToggle() {
       aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       aria-expanded={!collapsed}
-      className="hidden size-9 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-panel-2 hover:text-ink md:grid"
+      className={`hidden size-9 shrink-0 place-items-center rounded-lg text-ink-3 transition-[color,background-color,opacity] duration-150 hover:bg-panel-2 hover:text-ink md:grid ${className}`}
     >
       <svg viewBox="0 0 16 16" aria-hidden className="size-[17px]">
         <rect

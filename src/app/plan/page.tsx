@@ -11,7 +11,7 @@ import { DateField } from "@/components/DateField";
 import { Popover } from "@/components/Popover";
 import { Habits } from "@/components/Habits";
 import { TimeRange } from "@/components/TimeRange";
-import { TimeField } from "@/components/TimeField";
+import { TimeField, type BusySlot } from "@/components/TimeField";
 import { PlanItemMenu } from "@/components/PlanItemMenu";
 import { DayGrid, toClock } from "@/components/DayGrid";
 import { MonthGrid } from "@/components/MonthGrid";
@@ -841,6 +841,22 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
   const [dur, setDur] = useState<number | null>(null);
   const [over, setOver] = useState(false);
   const suggestion = nextFreeStart(store.plan, date);
+  const busy: BusySlot[] = store.plan
+    .filter((p) => p.date === date && p.start)
+    .map((p) => ({ start: p.start!, end: addClock(p.start!, p.minutes), title: p.title }));
+
+  // What the new entry would occupy, so a clash can be named before adding.
+  const validFrom = /^([01]\d|2[0-3]):[0-5]\d$/.test(from) ? from : null;
+  const wantStart = validFrom ?? (dur != null ? suggestion : null);
+  const wantEnd = wantStart
+    ? to && spanMinutes(wantStart, to) > 0
+      ? to
+      : addClock(wantStart, dur ?? 45)
+    : null;
+  const clashes =
+    wantStart && wantEnd
+      ? busy.filter((b) => spanMinutes(b.start, wantEnd) > 0 && spanMinutes(wantStart, b.end) > 0)
+      : [];
 
   const add = () => {
     const title = draft.trim();
@@ -976,7 +992,7 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-semibold text-ink-3">From</span>
                   <div className="w-[76px]">
-                    <TimeField value={from} onChange={setFrom} compact suggest={suggestion} />
+                    <TimeField value={from} onChange={setFrom} compact suggest={suggestion} busy={busy} />
                   </div>
                 </div>
 
@@ -991,6 +1007,7 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                       }}
                       compact
                       suggest={addClock(from || suggestion, dur ?? 60)}
+                      busy={busy}
                     />
                   </div>
                 </div>
@@ -1006,6 +1023,32 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                   </button>
                 )}
               </div>
+
+              {clashes.length > 0 && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] font-medium"
+                  style={{
+                    color: "var(--high)",
+                    background: "color-mix(in srgb, var(--high) 12%, transparent)",
+                  }}
+                >
+                  <span aria-hidden>⚠</span>
+                  <span>
+                    Overlaps{" "}
+                    {clashes.map((c, i) => (
+                      <span key={i}>
+                        {i > 0 && ", "}
+                        <span className="font-semibold">{c.title}</span>{" "}
+                        <span className="nums">
+                          ({c.start}–{c.end})
+                        </span>
+                      </span>
+                    ))}
+                    {from !== suggestion && <> — next free is {suggestion}</>}
+                  </span>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <div className="flex flex-wrap items-center gap-1">
