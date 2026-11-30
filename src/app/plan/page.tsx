@@ -790,15 +790,20 @@ function nextFreeStart(plan: PlanItem[], date: string): string {
     return h * 60 + (m || 0);
   };
   let t = 0;
+  const tomorrow = addDays(date, 1);
   for (const p of plan) {
-    if (p.date === date && p.start) t = Math.max(t, at(p.start) + p.minutes);
+    if (!p.start) continue;
+    if (p.date === date) t = Math.max(t, at(p.start) + p.minutes);
+    // Tomorrow's small hours are the tail of this evening.
+    else if (p.date === tomorrow && at(p.start) < 3 * 60) t = Math.max(t, at(p.start) + 1440 + p.minutes);
   }
   if (date === todayISO()) {
     const now = new Date();
     t = Math.max(t, now.getHours() * 60 + now.getMinutes());
   }
   if (t === 0) t = 9 * 60;
-  t = Math.min(23 * 60 + 45, Math.ceil(t / 15) * 15);
+  // May pass midnight: "24:30" is 00:30 tonight, stored on the next day.
+  t = Math.min(26 * 60 + 45, Math.ceil(t / 15) * 15);
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
@@ -865,7 +870,7 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
   });
 
   // What the new entry would occupy, so a clash can be named before adding.
-  const validFrom = /^([01]\d|2[0-3]):[0-5]\d$/.test(from) ? from : null;
+  const validFrom = /^([01]\d|2[0-6]):[0-5]\d$/.test(from) ? from : null;
   const wantStart = validFrom ?? (dur != null ? suggestion : null);
   const wantFrom = wantStart ? clockMin(wantStart) : null;
   const wantLen = wantStart ? (to && spanMinutes(wantStart, to) > 0 ? spanMinutes(wantStart, to) : dur ?? 45) : 0;
@@ -881,14 +886,17 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
     // common case, an end with no start says nothing useful, and neither is
     // worth refusing the whole entry over. Picking a length without a start
     // means "fit it in" — it goes right after the last block.
-    const typed = /^([01]\d|2[0-3]):[0-5]\d$/.test(from) ? from : null;
+    const typed = /^([01]\d|2[0-6]):[0-5]\d$/.test(from) ? from : null;
     const start = typed ?? (dur != null ? suggestion : null);
     const span = start && to ? spanMinutes(start, to) : null;
+    // A start past 24:00 is tonight after midnight — stored as the next day,
+    // which the grid draws back under this evening.
+    const late = start != null && clockMin(start) >= 1440;
 
     store.addPlanItem({
-      date,
+      date: late ? addDays(date, 1) : date,
       title,
-      start,
+      start: start && fmtGrid(clockMin(start)),
       minutes: span && span > 0 ? span : dur ?? (start ? 45 : 30),
       done: false,
       priority: important ? "high" : "medium",
@@ -1007,7 +1015,7 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-semibold text-ink-3">From</span>
                   <div className="w-[76px]">
-                    <TimeField value={from} onChange={setFrom} compact suggest={suggestion} busy={busy} />
+                    <TimeField value={from} onChange={setFrom} compact suggest={suggestion} busy={busy} overnight />
                   </div>
                 </div>
 
@@ -1043,7 +1051,8 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                     onClick={() => setFrom(suggestion)}
                     className="nums rounded-md border border-dashed border-line-strong px-2 py-1 text-[11.5px] font-medium text-accent-text transition-colors hover:border-accent hover:bg-accent-soft"
                   >
-                    Next free · {suggestion}
+                    Next free · {fmtGrid(clockMin(suggestion))}
+                    {clockMin(suggestion) >= 1440 && " +1d"}
                   </button>
                 )}
               </div>
@@ -1069,7 +1078,12 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                         </span>
                       </span>
                     ))}
-                    {from !== suggestion && <> — next free is {suggestion}</>}
+                    {from !== suggestion && (
+                      <>
+                        {" "}— next free is {fmtGrid(clockMin(suggestion))}
+                        {clockMin(suggestion) >= 1440 && " +1d"}
+                      </>
+                    )}
                   </span>
                 </div>
               )}

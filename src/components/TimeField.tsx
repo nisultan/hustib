@@ -23,6 +23,7 @@ export function TimeField({
   suggest,
   busy,
   nextDayUpTo,
+  overnight = false,
 }: {
   /** "HH:MM", or "" for unset. */
   value: string;
@@ -54,6 +55,12 @@ export function TimeField({
    * say so — picking 01:00 after a 23:00 start is a plan past midnight.
    */
   nextDayUpTo?: string;
+  /**
+   * For a start time: the list carries on past 23:45 into the small hours
+   * (00:00–02:45 tonight), with values written as "24:00"–"26:45" so the
+   * caller can tell tonight's 00:30 from this morning's.
+   */
+  overnight?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,6 +74,10 @@ export function TimeField({
   }, [value, compact]);
 
   const commitText = () => {
+    // Unchanged text keeps the value as it was. Re-parsing "00:30" would
+    // otherwise turn tonight's "24:30", picked from the list, into this
+    // morning's 00:30 the moment focus left the field.
+    if (text === format(value, compact)) return;
     const parsed = parse(text);
     if (parsed == null) {
       // Unparseable input reverts rather than silently clearing a real time.
@@ -162,13 +173,25 @@ export function TimeField({
 
       <Popover anchorRef={wrapRef} open={open && !disabled} onClose={() => setOpen(false)}>
         <ul role="listbox" aria-label="Times">
-          {(suggest && !QUARTERS.includes(suggest) ? [...QUARTERS, suggest].sort() : QUARTERS).map((t) => {
+          {withSuggestion(overnight ? [...QUARTERS, ...LATE_QUARTERS] : QUARTERS, suggest).map((t) => {
             const selected = t === value;
             const suggested = !value && t === suggest;
             const taken = busyAt(busy, t, nextDayUpTo);
-            const nextDay = nextDayUpTo != null && toMin(t) <= toMin(nextDayUpTo);
+            const nextDay = (nextDayUpTo != null && toMin(t) <= toMin(nextDayUpTo)) || toMin(t) >= 1440;
             return (
               <li key={t}>
+                {/* Where tonight crosses into tomorrow, so the two 1:00 AMs
+                    in the list are never mistaken for each other. */}
+                {t === "24:00" && (
+                  <div
+                    role="presentation"
+                    className="mx-2.5 mb-1 mt-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-ink-3"
+                  >
+                    <span className="h-px flex-1 bg-[var(--border)]" />
+                    after midnight
+                    <span className="h-px flex-1 bg-[var(--border)]" />
+                  </div>
+                )}
                 <button
                   type="button"
                   role="option"
@@ -176,7 +199,7 @@ export function TimeField({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     onChange(t);
-                    setText(format(t));
+                    setText(format(t, compact));
                     setOpen(false);
                   }}
                   ref={(el) => {
@@ -206,7 +229,7 @@ export function TimeField({
                       {taken.title}
                     </span>
                   ) : (
-                    <span className="text-xs text-ink-3">{suggested ? "next free" : nextDay ? `${t} +1d` : t}</span>
+                    <span className="text-xs text-ink-3">{suggested ? "next free" : nextDay ? `${wrap(t)} +1d` : t}</span>
                   )}
                 </button>
               </li>
@@ -242,6 +265,24 @@ function busyAt(busy: BusySlot[] | undefined, t: string, nextDayUpTo?: string): 
   return busy.find((b) => probe >= b.from && probe < b.to);
 }
 
+/** Tonight after midnight, as a start: 24:00–26:45. */
+const LATE_QUARTERS: string[] = Array.from({ length: 12 }, (_, i) => {
+  const m = 1440 + i * 15;
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+});
+
+/** The list with the suggestion slotted in where it belongs, if it is not already there. */
+function withSuggestion(list: string[], suggest?: string): string[] {
+  if (!suggest || list.includes(suggest)) return list;
+  return [...list, suggest].sort((a, b) => toMin(a) - toMin(b));
+}
+
+/** "25:30" → "01:30": a time past midnight as the clock shows it. */
+function wrap(t: string): string {
+  const m = toMin(t) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
 /** Every quarter hour. 96 rows is long, but it is scrolled to, not read. */
 const QUARTERS: string[] = Array.from({ length: 96 }, (_, i) => {
   const h = Math.floor(i / 4);
@@ -261,9 +302,9 @@ function format(value: string, compact = false): string {
   if (!m) return "";
   // 24-hour when compact: it is four characters instead of eight, and it
   // matches the hour labels down the side of the grid.
-  if (compact) return `${m[1].padStart(2, "0")}:${m[2]}`;
+  if (compact) return `${String(Number(m[1]) % 24).padStart(2, "0")}:${m[2]}`;
 
-  const h = Number(m[1]);
+  const h = Number(m[1]) % 24;
   const suffix = h < 12 ? "AM" : "PM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${m[2]} ${suffix}`;
