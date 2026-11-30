@@ -802,19 +802,31 @@ function nextFreeStart(plan: PlanItem[], date: string): string {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
+/** A clock time plus some minutes, wrapping past midnight ("23:30" + 60 → "00:30"). */
 function addClock(clock: string, minutes: number): string {
   const [h, m] = clock.split(":").map(Number);
-  const t = Math.min(23 * 60 + 59, h * 60 + (m || 0) + minutes);
+  const t = (((h * 60 + (m || 0) + minutes) % 1440) + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
-/** Minutes between two clock times on the same day. */
+/**
+ * Minutes from one clock time to the next time the clock shows the other.
+ * An end earlier than the start is the next morning — 23:00 to 01:00 is two
+ * hours, not minus twenty-two. Equal times are no span at all.
+ */
 function spanMinutes(from: string, to: string): number {
-  const at = (clock: string) => {
-    const [h, m] = clock.split(":").map(Number);
-    return h * 60 + (m || 0);
-  };
-  return at(to) - at(from);
+  const d = clockMin(to) - clockMin(from);
+  return d < 0 ? d + 1440 : d;
+}
+
+/** Minutes on this evening's grid as a clock time; past 24:00 wraps to the morning. */
+function fmtGrid(min: number): string {
+  return addClock("00:00", min);
+}
+
+function clockMin(clock: string): number {
+  const [h, m] = clock.split(":").map(Number);
+  return h * 60 + (m || 0);
 }
 
 function length(minutes: number): string {
@@ -841,22 +853,25 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
   const [dur, setDur] = useState<number | null>(null);
   const [over, setOver] = useState(false);
   const suggestion = nextFreeStart(store.plan, date);
-  const busy: BusySlot[] = store.plan
-    .filter((p) => p.date === date && p.start)
-    .map((p) => ({ start: p.start!, end: addClock(p.start!, p.minutes), title: p.title }));
+  // Today's blocks, plus tomorrow's small hours, which sit after midnight on
+  // this evening — so a plan running past 00:00 still sees what is there.
+  const tomorrow = addDays(date, 1);
+  const busy: BusySlot[] = store.plan.flatMap((p) => {
+    if (!p.start) return [];
+    const s = clockMin(p.start);
+    if (p.date === date) return [{ from: s, to: s + p.minutes, title: p.title }];
+    if (p.date === tomorrow && s < 3 * 60) return [{ from: s + 1440, to: s + 1440 + p.minutes, title: p.title }];
+    return [];
+  });
 
   // What the new entry would occupy, so a clash can be named before adding.
   const validFrom = /^([01]\d|2[0-3]):[0-5]\d$/.test(from) ? from : null;
   const wantStart = validFrom ?? (dur != null ? suggestion : null);
-  const wantEnd = wantStart
-    ? to && spanMinutes(wantStart, to) > 0
-      ? to
-      : addClock(wantStart, dur ?? 45)
-    : null;
+  const wantFrom = wantStart ? clockMin(wantStart) : null;
+  const wantLen = wantStart ? (to && spanMinutes(wantStart, to) > 0 ? spanMinutes(wantStart, to) : dur ?? 45) : 0;
   const clashes =
-    wantStart && wantEnd
-      ? busy.filter((b) => spanMinutes(b.start, wantEnd) > 0 && spanMinutes(wantStart, b.end) > 0)
-      : [];
+    wantFrom != null ? busy.filter((b) => wantFrom < b.to && b.from < wantFrom + wantLen) : [];
+  const overnight = wantStart != null && wantFrom! + wantLen > 1440;
 
   const add = () => {
     const title = draft.trim();
@@ -1008,8 +1023,17 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                       compact
                       suggest={addClock(from || suggestion, dur ?? 60)}
                       busy={busy}
+                      nextDayUpTo={from || suggestion}
                     />
                   </div>
+                  {overnight && (
+                    <span
+                      title="Ends after midnight"
+                      className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-text"
+                    >
+                      +1 day
+                    </span>
+                  )}
                 </div>
 
                 {/* "Next free" in one click — the end of the last block. */}
@@ -1041,7 +1065,7 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                         {i > 0 && ", "}
                         <span className="font-semibold">{c.title}</span>{" "}
                         <span className="nums">
-                          ({c.start}–{c.end})
+                          ({fmtGrid(c.from)}–{fmtGrid(c.to)})
                         </span>
                       </span>
                     ))}

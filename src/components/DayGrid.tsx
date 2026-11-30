@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { addDays } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PlanItem } from "@/lib/types";
 import { PlanItemMenu } from "./PlanItemMenu";
@@ -30,7 +31,16 @@ import { PlanItemMenu } from "./PlanItemMenu";
  */
 
 const FIRST_HOUR = 6;
-const LAST_HOUR = 23;
+/*
+  The grid runs past midnight, to 03:00, because a student's evening does.
+  Hours 24-26 are the small hours of the next morning, drawn under the evening
+  they belong to: a block from 23:00 to 01:00 is one block, not two halves on
+  two days. Anything stored on the next day before OVERNIGHT is drawn here, at
+  the bottom of the previous day, rather than at the top of its own day, where
+  the grid (starting at 06:00) has no room for it anyway.
+*/
+const LAST_HOUR = 26;
+const OVERNIGHT = (LAST_HOUR + 1 - 24) * 60;
 const HOUR_PX = 56;
 const SNAP_MIN = 15;
 const MIN_DURATION = 15;
@@ -224,10 +234,7 @@ export function DayGrid({
       dr.mode === "move" &&
       (dr.previewStart !== dr.startMin || dr.previewDate !== dr.fromDate)
     ) {
-      store.updatePlanItem(dr.id, {
-        start: toClock(dr.previewStart),
-        date: dr.previewDate,
-      });
+      store.updatePlanItem(dr.id, unplace(dr.previewDate, dr.previewStart));
     }
     if (dr.mode === "resize" && dr.previewMinutes !== dr.minutes) {
       store.updatePlanItem(dr.id, { minutes: dr.previewMinutes });
@@ -253,9 +260,31 @@ export function DayGrid({
     );
   };
 
+  /*
+    What the grid draws: the items for these dates, plus the next morning's
+    small-hours items, each moved onto the evening column it belongs to with a
+    start past 24:00 ("25:00" is 01:00 the next day). Only for drawing and
+    dragging — writes always go back through `unplace`.
+  */
+  const shown = useMemo(() => {
+    const ids = new Set(items.map((i) => i.id));
+    const after = store.plan.filter(
+      (p) =>
+        p.start != null &&
+        !ids.has(p.id) &&
+        toMinutes(p.start) < OVERNIGHT &&
+        dates.includes(addDays(p.date, -1)),
+    );
+    return [...items, ...after].map(place).filter((i) => dates.includes(i.date));
+  }, [items, store.plan, dates]);
+
   const now = new Date();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  const showNow = dates.includes(today) && nowMin >= GRID_START && nowMin <= GRID_START + GRID_MIN;
+  const clockNow = now.getHours() * 60 + now.getMinutes();
+  // Past midnight, "now" is the bottom of yesterday's column.
+  const lateNight = clockNow < OVERNIGHT && dates.includes(addDays(today, -1));
+  const nowDate = lateNight ? addDays(today, -1) : today;
+  const nowMin = lateNight ? clockNow + 1440 : clockNow;
+  const showNow = dates.includes(nowDate) && nowMin >= GRID_START && nowMin <= GRID_START + GRID_MIN;
 
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-panel shadow-[var(--shadow),var(--edge)]">
@@ -295,7 +324,7 @@ export function DayGrid({
             className="nums relative pr-2 text-right text-[11px] text-ink-3"
           >
             <span className="absolute right-2 -top-1.5">
-              {hour === FIRST_HOUR ? "" : `${String(hour).padStart(2, "0")}:00`}
+              {hour === FIRST_HOUR ? "" : `${String(hour % 24).padStart(2, "0")}:00`}
             </span>
           </div>
         ))}
@@ -309,18 +338,17 @@ export function DayGrid({
         }}
         onDragLeave={() => setDropAt(null)}
         onDrop={(e) => {
-          const at = minutesAt(e.clientY);
+          const spot = unplace(dateAt(e.clientX), minutesAt(e.clientY));
           setDropAt(null);
-          onOpenDrag(e, at, dateAt(e.clientX));
+          onOpenDrag(e, toMinutes(spot.start), spot.date);
         }}
         onDoubleClick={(e) => {
           // Double-click on empty space is how a calendar makes a new entry,
           // and it lands where the pointer is rather than at a fixed hour.
           if (e.target !== surface.current) return;
           store.addPlanItem({
-            date: dateAt(e.clientX),
+            ...unplace(dateAt(e.clientX), minutesAt(e.clientY)),
             title: "",
-            start: toClock(minutesAt(e.clientY)),
             minutes: 60,
             done: false,
             priority: "medium",
@@ -336,9 +364,20 @@ export function DayGrid({
             key={hour}
             aria-hidden
             style={{ top: i * HOUR_PX }}
-            className="pointer-events-none absolute inset-x-0 border-t border-line"
+            className={`pointer-events-none absolute inset-x-0 border-t ${
+              hour === 24 ? "border-dashed border-line-strong" : "border-line"
+            }`}
           />
         ))}
+
+        {/* Midnight, named: below this line is the next morning. */}
+        <div
+          aria-hidden
+          style={{ top: (24 * 60 - GRID_START) * PX_PER_MIN }}
+          className="pointer-events-none absolute right-1.5 z-[1] -translate-y-1/2 rounded bg-panel px-1 text-[9.5px] font-semibold uppercase tracking-wide text-ink-3"
+        >
+          next day
+        </div>
 
         {dates.slice(1).map((date, i) => (
           <div
@@ -368,7 +407,7 @@ export function DayGrid({
             aria-hidden
             style={{
               top: (nowMin - GRID_START) * PX_PER_MIN,
-              left: `${(dates.indexOf(today) / dates.length) * 100}%`,
+              left: `${(dates.indexOf(nowDate) / dates.length) * 100}%`,
               width: `${100 / dates.length}%`,
             }}
             className="pointer-events-none absolute z-20 border-t-2 border-accent"
@@ -408,7 +447,7 @@ export function DayGrid({
         )}
 
         {dates.flatMap((date, dayIndex) =>
-          layout(items.filter((i) => (drag?.id === i.id ? drag.previewDate : i.date) === date)).map(
+          layout(shown.filter((i) => (drag?.id === i.id ? drag.previewDate : i.date) === date)).map(
             ({ item, column, columns }) => {
               const active = drag?.id === item.id;
               // Where it will land, snapped — for the time label and the outline.
@@ -545,7 +584,7 @@ export function DayGrid({
 
       {menu && (
         <PlanItemMenu
-          item={items.find((i) => i.id === menu.id)}
+          item={store.plan.find((i) => i.id === menu.id)}
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
@@ -566,6 +605,29 @@ function hours(): number[] {
 function toMinutes(clock: string): number {
   const [h, m] = clock.split(":").map(Number);
   return h * 60 + (m || 0);
+}
+
+/**
+ * A stored item as the grid draws it: one starting in the small hours moves to
+ * the evening before, with its start pushed past 24:00.
+ */
+function place(item: PlanItem): PlanItem {
+  if (item.start == null) return item;
+  const m = toMinutes(item.start);
+  if (m >= OVERNIGHT) return item;
+  const late = m + 1440;
+  return {
+    ...item,
+    date: addDays(item.date, -1),
+    start: `${String(Math.floor(late / 60))}:${String(late % 60).padStart(2, "0")}`,
+  };
+}
+
+/** A grid position back into what is stored: a real date and a clock time. */
+function unplace(date: string, gridMin: number): { date: string; start: string } {
+  return gridMin >= 1440
+    ? { date: addDays(date, 1), start: toClock(gridMin - 1440) }
+    : { date, start: toClock(gridMin) };
 }
 
 export function toClock(minutes: number): string {

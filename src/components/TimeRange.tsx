@@ -43,13 +43,14 @@ export function TimeRange({
         <TimeField
           compact
           value={end}
+          nextDayUpTo={start ?? undefined}
           onChange={(v) => {
             if (!v || !start) return;
-            // An end before the start is someone planning past midnight, which
-            // the day grid cannot draw; treating it as next-day would put the
-            // block somewhere they cannot see it.
+            // An end before the start is a plan past midnight: 23:00 to 01:00
+            // is two hours. The day grid draws the small hours under the
+            // evening, so the block stays where it can be seen.
             const length = minutesBetween(start, v);
-            onChange({ minutes: length > 0 ? length : 15 });
+            onChange({ minutes: length > 0 ? length : length < 0 ? length + 1440 : 15 });
           }}
         />
       </div>

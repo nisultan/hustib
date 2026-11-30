@@ -22,6 +22,7 @@ export function TimeField({
   compact = false,
   suggest,
   busy,
+  nextDayUpTo,
 }: {
   /** "HH:MM", or "" for unset. */
   value: string;
@@ -48,6 +49,11 @@ export function TimeField({
    * in the list with the block's name, so a clash is visible before picking.
    */
   busy?: BusySlot[];
+  /**
+   * For an end time: options at or before this one are the next morning, and
+   * say so — picking 01:00 after a 23:00 start is a plan past midnight.
+   */
+  nextDayUpTo?: string;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -159,7 +165,8 @@ export function TimeField({
           {(suggest && !QUARTERS.includes(suggest) ? [...QUARTERS, suggest].sort() : QUARTERS).map((t) => {
             const selected = t === value;
             const suggested = !value && t === suggest;
-            const taken = busyAt(busy, t);
+            const taken = busyAt(busy, t, nextDayUpTo);
+            const nextDay = nextDayUpTo != null && toMin(t) <= toMin(nextDayUpTo);
             return (
               <li key={t}>
                 <button
@@ -199,7 +206,7 @@ export function TimeField({
                       {taken.title}
                     </span>
                   ) : (
-                    <span className="text-xs text-ink-3">{suggested ? "next free" : t}</span>
+                    <span className="text-xs text-ink-3">{suggested ? "next free" : nextDay ? `${t} +1d` : t}</span>
                   )}
                 </button>
               </li>
@@ -211,19 +218,28 @@ export function TimeField({
   );
 }
 
-/** A block already on the day, as "HH:MM" start and end (end exclusive). */
-export type BusySlot = { start: string; end: string; title: string };
+/**
+ * A block already on the day, in minutes from that day's midnight, end
+ * exclusive. `to` may pass 1440 for a block that runs into the next morning.
+ */
+export type BusySlot = { from: number; to: number; title: string };
 
 function toMin(clock: string): number {
   const [h, m] = clock.split(":").map(Number);
   return h * 60 + (m || 0);
 }
 
-/** The block covering this time, if any. */
-function busyAt(busy: BusySlot[] | undefined, t: string): BusySlot | undefined {
+/**
+ * The block covering this time, if any. For an end time (`nextDayUpTo` set),
+ * the early options are read as tomorrow morning, which is what they mean.
+ */
+function busyAt(busy: BusySlot[] | undefined, t: string, nextDayUpTo?: string): BusySlot | undefined {
   if (!busy) return undefined;
-  const at = toMin(t);
-  return busy.find((b) => at >= toMin(b.start) && at < toMin(b.end));
+  let at = toMin(t);
+  if (nextDayUpTo != null && at <= toMin(nextDayUpTo)) at += 1440;
+  // An end time marks the slot it closes, not the one it opens.
+  const probe = nextDayUpTo != null ? at - 1 : at;
+  return busy.find((b) => probe >= b.from && probe < b.to);
 }
 
 /** Every quarter hour. 96 rows is long, but it is scrolled to, not read. */
