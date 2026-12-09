@@ -56,7 +56,8 @@ const GRID_MIN = (LAST_HOUR - FIRST_HOUR + 1) * 60;
 /** What the pointer is currently doing to which block. */
 interface Drag {
   id: string;
-  mode: "move" | "resize";
+  /** "resize" drags the bottom edge (length); "resize-top" the top (start, end held). */
+  mode: "move" | "resize" | "resize-top";
   /**
    * Pointer position when it started, in page coordinates — viewport position
    * plus how far the page was scrolled. Measured that way so auto-scroll moves
@@ -134,6 +135,11 @@ export function DayGrid({
       // Sideways changes the day. In the day view there is only one column, so
       // this always resolves back to the same date.
       put({ ...dr, travel, previewStart: start, previewDate: dateAt(pointer.current.x) });
+    } else if (dr.mode === "resize-top") {
+      // The end stays put; the start moves, never past 15 minutes before it.
+      const endMin = dr.startMin + dr.minutes;
+      const start = clamp(dr.startMin + deltaMin, GRID_START, endMin - MIN_DURATION);
+      put({ ...dr, travel, previewStart: start, previewMinutes: endMin - start });
     } else {
       const minutes = clamp(dr.minutes + deltaMin, MIN_DURATION, GRID_START + GRID_MIN - dr.startMin);
       put({ ...dr, travel, previewMinutes: minutes });
@@ -238,6 +244,9 @@ export function DayGrid({
     }
     if (dr.mode === "resize" && dr.previewMinutes !== dr.minutes) {
       store.updatePlanItem(dr.id, { minutes: dr.previewMinutes });
+    }
+    if (dr.mode === "resize-top" && dr.previewStart !== dr.startMin) {
+      store.updatePlanItem(dr.id, { ...unplace(dr.fromDate, dr.previewStart), minutes: dr.previewMinutes });
     }
     put(null);
   };
@@ -457,6 +466,9 @@ export function DayGrid({
 
               // Where it is drawn: under the pointer, unsnapped, while dragging.
               const storedStart = toMinutes(item.start ?? "00:00");
+              // Pulling the top edge: the top follows the pointer and the
+              // bottom holds still, so the block grows or shrinks upwards.
+              const endPx = active ? (drag.startMin + drag.minutes - GRID_START) * PX_PER_MIN : 0;
               const top =
                 active && drag.mode === "move"
                   ? clamp(
@@ -464,9 +476,17 @@ export function DayGrid({
                       0,
                       (GRID_MIN - drag.minutes) * PX_PER_MIN,
                     )
-                  : ((active ? drag.startMin : storedStart) - GRID_START) * PX_PER_MIN;
+                  : active && drag.mode === "resize-top"
+                    ? clamp(
+                        (drag.startMin - GRID_START) * PX_PER_MIN + drag.travel,
+                        0,
+                        endPx - MIN_DURATION * PX_PER_MIN,
+                      )
+                    : ((active ? drag.startMin : storedStart) - GRID_START) * PX_PER_MIN;
               const height =
-                active && drag.mode === "resize"
+                active && drag.mode === "resize-top"
+                  ? endPx - top
+                  : active && drag.mode === "resize"
                   ? clamp(
                       drag.minutes * PX_PER_MIN + drag.travel,
                       MIN_DURATION * PX_PER_MIN,
@@ -564,15 +584,33 @@ export function DayGrid({
                 </p>
               )}
 
-              {/* The grab strip for length. Kept thin and only visible on
-                  hover, so it never competes with the block itself. */}
-              <span
-                onPointerDown={(e) => begin(e, item, "resize")}
-                aria-hidden
-                className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize opacity-0 transition-opacity group-hover:opacity-100"
-              >
-                <span className="mx-auto block h-0.5 w-6 translate-y-0.5 rounded-full bg-ink-3" />
-              </span>
+              {/*
+                Grab strips on both edges: the bottom changes when it ends,
+                the top when it starts (the end holds still). The hit area is
+                a comfortable 8px though the bar drawn is thin, and it shows
+                on hover, so it never competes with the block itself. Short
+                blocks get slimmer strips to leave room in the middle to move.
+              */}
+              {(["resize-top", "resize"] as const).map((edge) => (
+                <span
+                  key={edge}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    begin(e, item, edge);
+                  }}
+                  aria-hidden
+                  title={edge === "resize" ? "Drag to change when it ends" : "Drag to change when it starts"}
+                  className={`absolute inset-x-0 z-[1] flex cursor-ns-resize justify-center opacity-0 transition-opacity group-hover:opacity-100 ${
+                    edge === "resize" ? "bottom-0 items-end pb-[2px]" : "top-0 items-start pt-[2px]"
+                  } ${minutes < 30 ? "h-1.5" : "h-2"} ${active && drag.mode === edge ? "opacity-100" : ""}`}
+                >
+                  <span
+                    className={`block h-[3px] w-8 rounded-full ${
+                      active && drag.mode === edge ? "bg-accent" : "bg-ink-3"
+                    }`}
+                  />
+                </span>
+              ))}
             </div>
               );
             },
