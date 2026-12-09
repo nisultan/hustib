@@ -98,7 +98,7 @@ export function TimeField({
         autoComplete="off"
         disabled={disabled}
         value={text}
-        placeholder={suggest && compact ? format(suggest, true) : compact ? "--:--" : "e.g. 16:30 or 4pm"}
+        placeholder={compact ? "--:--" : "e.g. 16:30 or 4pm"}
         onChange={(e) => setText(e.target.value)}
         onFocus={() => setOpen(true)}
         onBlur={commitText}

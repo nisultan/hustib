@@ -60,7 +60,7 @@ const VIEW_KEY = "iblearner.planView";
 /** Which layers the calendar is drawing. */
 const LAYERS_KEY = "iblearner.planLayers";
 
-function dragPayload(kind: "plan" | "task", id: string): string {
+function dragPayload(kind: "plan" | "task" | "new", id: string): string {
   return `${kind}:${id}`;
 }
 
@@ -317,6 +317,26 @@ function PlanView() {
 
               if (payload.kind === "plan") {
                 store.updatePlanItem(payload.id, { start: toClock(at), date: onDate });
+                return;
+              }
+              // Typed in "Also today" and dragged here: made where it lands.
+              if (payload.kind === "new") {
+                try {
+                  const d = JSON.parse(payload.id) as { t: string; m: number; p: "high" | "medium" };
+                  if (!d.t) return;
+                  store.addPlanItem({
+                    date: onDate,
+                    title: d.t,
+                    start: toClock(at),
+                    minutes: d.m > 0 ? d.m : 60,
+                    done: false,
+                    priority: d.p,
+                    categoryId: null,
+                    taskId: null,
+                  });
+                } catch {
+                  // Not ours.
+                }
                 return;
               }
               const task = store.tasks.find((t) => t.id === payload.id);
@@ -871,7 +891,10 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
 
   // What the new entry would occupy, so a clash can be named before adding.
   const validFrom = /^([01]\d|2[0-6]):[0-5]\d$/.test(from) ? from : null;
-  const wantStart = validFrom ?? (dur != null ? suggestion : null);
+  const validTo = /^([01]\d|2[0-3]):[0-5]\d$/.test(to) ? to : null;
+  // Any time choice schedules it: a start, a length, or just an end (which
+  // then starts at the next free slot). Only no choice at all leaves it loose.
+  const wantStart = validFrom ?? (dur != null || validTo ? suggestion : null);
   const wantFrom = wantStart ? clockMin(wantStart) : null;
   const wantLen = wantStart ? (to && spanMinutes(wantStart, to) > 0 ? spanMinutes(wantStart, to) : dur ?? 45) : 0;
   const clashes =
@@ -887,7 +910,7 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
     // worth refusing the whole entry over. Picking a length without a start
     // means "fit it in" — it goes right after the last block.
     const typed = /^([01]\d|2[0-6]):[0-5]\d$/.test(from) ? from : null;
-    const start = typed ?? (dur != null ? suggestion : null);
+    const start = typed ?? (dur != null || validTo ? suggestion : null);
     const span = start && to ? spanMinutes(start, to) : null;
     // A start past 24:00 is tonight after midnight — stored as the next day,
     // which the grid draws back under this evening.
@@ -941,6 +964,12 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
           // deleted and retyped.
           if (payload.kind === "plan") {
             store.updatePlanItem(payload.id, { start: null, date });
+            return;
+          }
+          // The draft handle let go over its own panel: the same as pressing
+          // Add (the drag end clears the form, so it must not be lost).
+          if (payload.kind === "new") {
+            add();
             return;
           }
           const task = store.tasks.find((t) => t.id === payload.id);
@@ -1133,6 +1162,62 @@ function Loose({ date, items }: { date: string; items: PlanItem[] }) {
                 </button>
               </div>
 
+              {/*
+                Says, before Add, where this will go. The suggested times in
+                the empty fields used to look like chosen ones, so people
+                pressed Add believing it was scheduled and found it here,
+                asking for a time again.
+              */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-panel-2 px-2.5 py-1.5 text-[11.5px]">
+                <span className={wantStart ? "font-medium text-ink" : "text-ink-3"}>
+                  {wantStart ? (
+                    <>
+                      On the day at{" "}
+                      <span className="nums font-semibold text-accent-text">
+                        {fmtGrid(wantFrom!)}–{fmtGrid(wantFrom! + wantLen)}
+                      </span>
+                      {wantFrom! >= 1440 ? " tonight" : overnight ? " (ends tomorrow)" : ""}
+                    </>
+                  ) : (
+                    "No time yet — pick a start, an end or a length, or drag it onto the day."
+                  )}
+                </span>
+                <span
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(
+                      DRAG_TYPE,
+                      dragPayload(
+                        "new",
+                        JSON.stringify({ t: draft.trim(), m: wantLen || dur || 60, p: important ? "high" : "medium" }),
+                      ),
+                    );
+                    e.dataTransfer.effectAllowed = "copy";
+                  }}
+                  onDragEnd={(e) => {
+                    // Dropped on the day: the entry is made, so clear the form.
+                    if (e.dataTransfer.dropEffect !== "none") {
+                      setDraft("");
+                      setFrom("");
+                      setTo("");
+                      setDur(null);
+                      setImportant(false);
+                    }
+                  }}
+                  title="Drag onto the day to place it at an exact time"
+                  className="flex cursor-grab select-none items-center gap-1 rounded-md border border-dashed border-line-strong px-1.5 py-0.5 font-medium text-ink-2 hover:border-accent hover:text-accent-text active:cursor-grabbing"
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden className="size-3">
+                    <circle cx="5.5" cy="4" r="1.2" fill="currentColor" />
+                    <circle cx="10.5" cy="4" r="1.2" fill="currentColor" />
+                    <circle cx="5.5" cy="8" r="1.2" fill="currentColor" />
+                    <circle cx="10.5" cy="8" r="1.2" fill="currentColor" />
+                    <circle cx="5.5" cy="12" r="1.2" fill="currentColor" />
+                    <circle cx="10.5" cy="12" r="1.2" fill="currentColor" />
+                  </svg>
+                  Drag to the day
+                </span>
+              </div>
             </div>
           )}
         </div>
