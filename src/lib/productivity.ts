@@ -1,6 +1,7 @@
 import { AppData } from "./types";
 import { addDays, todayISO } from "./dates";
 import { appliesOn } from "./habits";
+import { isFrozen } from "./freeze";
 
 /**
  * How consistently the student is actually running their own system.
@@ -180,7 +181,7 @@ function measure(data: AppData, days: string[]): Signal[] {
 }
 
 /** Any sign of life: a weigh-in, a reflection, a habit, or a finished plan. */
-function active(data: AppData, date: string): boolean {
+export function active(data: AppData, date: string): boolean {
   const day = data.days.find((d) => d.date === date);
   if (day?.weight != null) return true;
   if (day?.reflection.some((b) => b.text.trim() !== "")) return true;
@@ -191,11 +192,11 @@ function active(data: AppData, date: string): boolean {
 
 function streakFrom(data: AppData, end: string): number {
   let streak = 0;
-  for (let date = end; active(data, date); date = addDays(date, -1)) {
-    streak += 1;
-    // A streak longer than the record is a corrupt date somewhere, not a
-    // decade of perfect days.
-    if (streak > 3650) break;
+  // A frozen day is passed through: it keeps the run alive without adding to
+  // it. Counted by steps, not by streak, so a chain of freezes still ends.
+  for (let date = end, steps = 0; steps < 3650; date = addDays(date, -1), steps++) {
+    if (active(data, date)) streak += 1;
+    else if (!isFrozen(data, date)) break;
   }
   return streak;
 }

@@ -524,6 +524,8 @@ export interface Day {
   habitsDone: ID[];
   /** Trained that day. Optional: absent on rows from before the gym page. */
   gym?: boolean;
+  /** A streak freeze was spent on this day: the flame counts through it. */
+  frozen?: boolean;
 }
 
 /**

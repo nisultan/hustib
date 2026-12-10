@@ -108,6 +108,8 @@ export type DayRow = {
   habits_done?: string[] | null;
   /** Absent before migration 014. */
   gym?: boolean | null;
+  /** Absent before migration 015. */
+  frozen?: boolean | null;
   created_at: string;
   updated_at: string;
 };

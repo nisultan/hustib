@@ -216,11 +216,13 @@ function streakTo(data: AppData, today: string): number {
   const window = activityRange(data, addDays(today, -400), today);
   const byDate = new Map(window.map((d) => [d.date, d.total]));
 
+  // Frozen days keep the run alive without adding to it.
+  const frozen = new Set(data.days.filter((d) => d.frozen).map((d) => d.date));
   let date = (byDate.get(today) ?? 0) > 0 ? today : addDays(today, -1);
   let run = 0;
-  while ((byDate.get(date) ?? 0) > 0) {
-    run += 1;
-    date = addDays(date, -1);
+  for (let steps = 0; steps < 400; steps++, date = addDays(date, -1)) {
+    if ((byDate.get(date) ?? 0) > 0) run += 1;
+    else if (!frozen.has(date)) break;
   }
   return run;
 }

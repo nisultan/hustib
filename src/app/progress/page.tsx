@@ -9,6 +9,7 @@ import { Heatmap } from "@/components/Heatmap";
 import { ActivityTrend } from "@/components/ActivityTrend";
 import { Productivity } from "@/components/Productivity";
 import { ProgressGuide } from "@/components/ProgressGuide";
+import { StreakFreeze } from "@/components/StreakFreeze";
 import { Button, EmptyState, Panel, PageHeader, SectionTitle, Segmented } from "@/components/ui";
 
 /**
@@ -116,6 +117,10 @@ export default function ProgressPage() {
                   : "days in a row"
               }
             />
+          </div>
+
+          <div className="-mt-3 mb-6">
+            <StreakFreeze />
           </div>
 
           <section className="mb-8">

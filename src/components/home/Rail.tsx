@@ -12,6 +12,7 @@ import { useGoalReadings } from "@/lib/goals/judge";
 import { productivity } from "@/lib/productivity";
 import { habitPatterns } from "@/lib/consistency";
 import { Flame } from "../Flame";
+import { StreakFreeze } from "../StreakFreeze";
 
 /*
   The right-hand rail: things to know, not things to do. Modelled on the
@@ -202,6 +203,7 @@ export function WeekGlance() {
   }, [store, today]);
 
   return (
+    <div className="grid gap-2">
     <div className="grid grid-cols-3 gap-2">
       <Tile href="/progress" label="day streak">
         <span className="inline-flex items-center gap-1">
@@ -215,6 +217,8 @@ export function WeekGlance() {
       <Tile href="/recommendations" label="consistency">
         {score.score ?? "—"}
       </Tile>
+    </div>
+    <StreakFreeze compact />
     </div>
   );
 }
